@@ -297,7 +297,12 @@ def test_the_media_keys_default_to_nothing_that_runs(settings):
     # a launcher that changes the font environment would let the font preflight check other fonts than the browser's
     ("[render]\nhyperframes = ['env', 'FONTCONFIG_FILE=/etc/fonts/empty.conf', 'hyperframes']\n",
      "bad:render.hyperframes:font_env"),
-    ("[render]\nhyperframes = ['/usr/bin/env', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', '-i', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['/usr/bin/env', '-u', 'X', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', '--ignore-environment', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', 'HOME=/x', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', 'XDG_DATA_DIRS=/x', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', 'XDG_CONFIG_HOME=/x', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
     ("[render]\nhyperframes = ['systemd-run', '--setenv=FONTCONFIG_PATH=/x', 'hyperframes']\n",
      "bad:render.hyperframes:font_env"),
     ("[render]\nhyperframes = ['hf-wrapper', 'FONTCONFIG_SYSROOT=/x']\n", "bad:render.hyperframes:font_env"),
@@ -309,7 +314,9 @@ def test_the_media_keys_are_validated_when_present(cfg_dir, block, code):
 
 
 @pytest.mark.parametrize("argv", [["hyperframes"], ["npx", "--no-install", "hyperframes"],
-                                  ["node", "/opt/hf/node_modules/hyperframes/bin/hyperframes.mjs"]])
+                                  ["node", "/opt/hf/node_modules/hyperframes/bin/hyperframes.mjs"],
+                                  ["env", "HYPERFRAMES_BROWSER_PATH=/opt/chromium/chrome", "hyperframes"],
+                                  ["/usr/bin/env", "hyperframes"]])
 def test_a_plain_hyperframes_command_loads(cfg_dir, argv):
     (cfg_dir / "settings.toml").write_text(SETTINGS + f"\n[render]\nhyperframes = {json.dumps(argv)}\n")
     assert load_settings(cfg_dir).render_command == tuple(argv)

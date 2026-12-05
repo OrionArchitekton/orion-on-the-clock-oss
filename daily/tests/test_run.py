@@ -174,6 +174,17 @@ def test_a_dry_quiet_day_is_recorded_dry_so_a_real_run_decides_again(env):
     assert env.calls == ["collect", "write", "collect", "write", "gate"]
 
 
+def test_a_browser_path_launcher_does_not_block_a_text_only_run(env):
+    """An `env` launcher that only sets the browser path is a valid render command; settings load and the text half
+    runs."""
+    settings = env.cfg_dir / "settings.toml"
+    settings.write_text(settings.read_text(encoding="utf-8") +
+                        '\n[render]\nhyperframes = ["env", "HYPERFRAMES_BROWSER_PATH=/opt/chromium/chrome", "hyperframes"]\n',
+                        encoding="utf-8")
+    assert go("--until", "gate") == 0
+    assert env.calls == ["collect", "write", "gate"]
+
+
 def test_failure_stops_the_run_and_retries_next_time(env):
     env.behaviour["collect"] = StageResult(ok=False, reason="boom")
     assert go("--until", "gate") == 1

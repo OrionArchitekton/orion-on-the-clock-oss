@@ -6,8 +6,10 @@
   with `no_fonts` unless it prints at least one font record in the asked format, or `fonts_unchecked` when it cannot
   tell. With no font, headless Chromium draws no text and HyperFrames still exits 0, so a run could otherwise pass with
   every caption and title missing.
-- Settings: a `render.hyperframes` command that starts with `env` or sets a `FONTCONFIG` variable is refused
-  (`bad:render.hyperframes:font_env`), because the font check would not see the fonts that command gives the browser.
+- Settings: a `render.hyperframes` command that sets a `FONTCONFIG` variable, or an `env` launcher that takes an option
+  or sets `HOME` or an `XDG_DATA_*`/`XDG_CONFIG_*` variable, is refused (`bad:render.hyperframes:font_env`), because the
+  font check would not see the fonts that command gives the browser. An `env` that sets only other variables still
+  loads. A wrapper script that changes fonts inside itself is a known, documented limit.
 
 ## 0.1.0
 

@@ -234,13 +234,30 @@ def _argv(t: _Table, name: str) -> tuple | None:
 
 
 _FONTCONFIG_SET = re.compile(r"FONTCONFIG\w*=")
+# Variables fontconfig reads to find its configuration and the user's fonts: setting one moves the font environment.
+_FONT_LOOKUP_VARS = ("HOME", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS")
 
 
 def _changes_font_env(argv: tuple) -> bool:
-    """True for a HyperFrames command that visibly changes the font environment: one run through `env`, or one that
-    sets a FONTCONFIG variable anywhere in its arguments. The render stage's font preflight runs fc-list behind
-    render.sandbox only, so a launcher like that would let it count other fonts than the browser gets."""
-    return Path(argv[0]).name == "env" or any(_FONTCONFIG_SET.search(a) for a in argv)
+    """True for a HyperFrames command that visibly changes the font environment: a FONTCONFIG variable set anywhere in
+    its arguments, or an `env` launcher that takes an option (-i and -u clear or drop variables) or assigns a variable
+    fontconfig reads to find fonts. An `env` that only sets other variables, such as HYPERFRAMES_BROWSER_PATH, is fine.
+    The render stage's font preflight runs fc-list behind render.sandbox only, so a launcher that changes the font
+    environment would let it count other fonts than the browser gets. A wrapper script that changes it internally
+    cannot be seen here; docs/media-kit.md says the command must not."""
+    if any(_FONTCONFIG_SET.search(a) for a in argv):
+        return True
+    if Path(argv[0]).name != "env":
+        return False
+    for a in argv[1:]:
+        if a.startswith("-"):
+            return True
+        name, eq, _ = a.partition("=")
+        if not eq:
+            return False  # the command env runs: everything after it is that command's own arguments
+        if name in _FONT_LOOKUP_VARS:
+            return True
+    return False
 
 
 def _read(dir_: Path) -> dict:

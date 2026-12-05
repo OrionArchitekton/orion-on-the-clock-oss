@@ -465,6 +465,18 @@ def test_a_sandbox_banner_is_not_evidence_of_a_font(tmp_path, monkeypatch):
     assert render.font_problem(sandbox=(str(sandbox),)) == "no_fonts"
 
 
+def test_a_detached_helper_holding_the_output_does_not_stall_the_probe(tmp_path, monkeypatch):
+    """A helper that leaves the probe's session keeps its stdout open past the group kill; the probe must still return
+    at its timeout, not when the helper exits."""
+    bin_dir = tmp_path / "bin"
+    on_path(monkeypatch, bin_dir)
+    fake_fc_list(bin_dir, f'{sys.executable} -c "import os, time; os.setsid(); time.sleep(8)" &\nwait')
+    monkeypatch.setattr(render, "FONTS_TIMEOUT", 1)
+    t0 = time.monotonic()
+    assert render.font_problem() == "fonts_unchecked"
+    assert time.monotonic() - t0 < 5
+
+
 def test_a_hung_probe_is_killed_with_its_whole_process_group(tmp_path, monkeypatch):
     bin_dir = tmp_path / "bin"
     on_path(monkeypatch, bin_dir)

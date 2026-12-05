@@ -41,6 +41,7 @@ WARN, FAIL = chr(0x26A0), chr(0x2717)
 RENDER_LOG_BAD = re.compile(r"Unresolved font|PAGEERROR|net::ERR|Failed to load resource|Continuing render despite")
 CHECK_TIMEOUT, RENDER_TIMEOUT, PROBE_TIMEOUT = 600, 3600, 120
 FONTS_TIMEOUT = 60  # fc-list: seconds before the font preflight counts as unchecked
+KILL_WAIT_S = 5  # after the font probe's group is killed: how long to wait to reap it
 FONT_RECORD = "font-record:"  # the font preflight asks fc-list for one line per font, this then the file
 REMUX_TIMEOUT = 600
 KILL_GRACE_S = 60  # past the step's own timeout before the whole session is killed
@@ -263,11 +264,18 @@ def font_problem(sandbox=(), cwd=None) -> str | None:
 
 
 def _kill_group(proc: subprocess.Popen) -> None:
+    """Kill the probe's whole process group and reap it. The output pipe is closed, not drained: a helper that left the
+    group can hold it open, and reading to its end would wait for that helper."""
     try:
         os.killpg(proc.pid, signal.SIGKILL)
     except OSError:
         pass
-    proc.communicate()
+    if proc.stdout is not None:
+        proc.stdout.close()
+    try:
+        proc.wait(timeout=KILL_WAIT_S)
+    except subprocess.TimeoutExpired:
+        pass  # SIGKILL went to the group; a leader that is still not reaped is left to the kernel
 
 
 def remux(raw: Path, mix_wav: Path, out: Path) -> None:
