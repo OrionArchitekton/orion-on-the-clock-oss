@@ -122,28 +122,32 @@ files, so a rehearsal can never be published.
 1. Archive and clear: an earlier passing render (its verdict passes and binds its episode) moves to `previous/`; an
    episode nothing vouches for is renamed to the rejected names; the build folder goes. Nothing ready-looking stays at
    the top level while this run works, and a failed rerun never loses the last good episode.
-2. The text verdict must accept the current script and ledger (`gate_not_accepted`).
-3. voices.json must hash to what the voice stage recorded (`voice_config_changed`), and `voice/lines.json` must be
+2. Fonts: `fc-list` (behind `render.sandbox` when one is set, so it sees what the browser sees) must list at least
+   one font (`no_fonts`; `fonts_unchecked` when it cannot run, exits non-zero or times out). With no font,
+   headless Chromium draws no text at all, captions and titles included, and HyperFrames still exits 0; no later check
+   looks at text pixels, so the stage stops here before any other work.
+3. The text verdict must accept the current script and ledger (`gate_not_accepted`).
+4. voices.json must hash to what the voice stage recorded (`voice_config_changed`), and `voice/lines.json` must be
    exactly the lines `voice.build_lines` gives for this script under those voices, with the settings the manifest
    recorded (`voice_mismatch`).
-4. Compose: each scene is a lead, its lines and a hold; the Steal-this card stays at least 3 s; a day under 60 s gets
+5. Compose: each scene is a lead, its lines and a hold; the Steal-this card stays at least 3 s; a day under 60 s gets
    its holds stretched (at most 2 s each); a long day is never trimmed. Captions are the lines' own words, five at a
    time. On-screen text comes only from gate-scanned script fields, the gate-verified quote, voices.json labels, your
    series name and channel handle, the day and fixed words; every string is refused if it holds a long dash, and every
    value reaches the page as escaped JSON inserted with text-only DOM calls. A PR or task count the ledger holds as
    unknown (GitHub off, no tracker) is left off the scoreboard, never drawn as a zero; an agent the day could not read
    shows NO DATA TODAY.
-5. Mix: voices at their starts, the theme under the open and the out, the bed under the talk, both ducked under speech,
+6. Mix: voices at their starts, the theme under the open and the out, the bed under the talk, both ducked under speech,
    the cues, then two-pass loudnorm to -14 LUFS at exactly the timeline's length.
-6. `hyperframes check`: any warning or error except two advisory code-organization lints stops the render
+7. `hyperframes check`: any warning or error except two advisory code-organization lints stops the render
    (`hf_check`). Then `hyperframes render`; a log line about an unresolved font, a page error, a failed load or a render
    that went on despite problems stops it too (`hf_render`).
-7. Remux the master mix in, untouched video stream, and probe the result.
-8. The five checks: duration 60 to 75 s and within one frame of the timeline; h264 1080x1920 yuv420p 30 fps; -15 to
+8. Remux the master mix in, untouched video stream, and probe the result.
+9. The five checks: duration 60 to 75 s and within one frame of the timeline; h264 1080x1920 yuv420p 30 fps; -15 to
    -13 LUFS integrated; an audio stream; every captioned line shows exactly its own words, in order, and every line was
    heard at 60% or more. All five pass, or the episode is renamed to the rejected name and the verdict says it failed
    (`render_checks:<names>`).
-9. The contact sheet, then `render.json`.
+10. The contact sheet, then `render.json`.
 
 **The verdict binding.** Nothing after the gate trusts a file name. Voice and render read the script and ledger only
 through the text verdict, in one read, so a script edited after the gate (text nobody reviewed) is refused, not voiced
@@ -173,9 +177,9 @@ exec timeout -k 15 "$T" unshare -r -n -p -f --mount-proc bash -c 'ip link set lo
 sandbox = ["~/bin/render-sandbox.sh", "{timeout}"]
 ```
 
-**Reason codes:** `stale_cleanup`, `settings_missing`, `missing:render.kit`, `gate_not_accepted`, `no_voice_lines`,
-`no_voice_manifest`, `voice_config_changed`, `voice_mismatch`, `compose:<class>`, `mix:<class>`, `hf_check_failed`,
-`hf_check`, `hf_render_failed`, `hf_render`, `hf_timeout`, `hf:<class>`, `render_probe:<code or class>` (`probe_timeout`,
+**Reason codes:** `stale_cleanup`, `settings_missing`, `missing:render.kit`, `no_fonts`, `fonts_unchecked`,
+`gate_not_accepted`, `no_voice_lines`, `no_voice_manifest`, `voice_config_changed`, `voice_mismatch`, `compose:<class>`,
+`mix:<class>`, `hf_check_failed`, `hf_check`, `hf_render_failed`, `hf_render`, `hf_timeout`, `hf:<class>`, `render_probe:<code or class>` (`probe_timeout`,
 `probe_failed`, `probe_unreadable`), `render_checks:<check names>` (read `render.json` for the evidence).
 
 ## publish

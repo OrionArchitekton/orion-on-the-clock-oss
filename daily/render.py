@@ -40,6 +40,7 @@ TOLERATED = ("timeline_track_too_dense", "composition_file_too_large")
 WARN, FAIL = chr(0x26A0), chr(0x2717)
 RENDER_LOG_BAD = re.compile(r"Unresolved font|PAGEERROR|net::ERR|Failed to load resource|Continuing render despite")
 CHECK_TIMEOUT, RENDER_TIMEOUT, PROBE_TIMEOUT = 600, 3600, 120
+FONTS_TIMEOUT = 60  # fc-list: seconds before the font preflight counts as unchecked
 REMUX_TIMEOUT = 600
 KILL_GRACE_S = 60  # past the step's own timeout before the whole session is killed
 # HyperFrames' own privacy and quiet switches, as its documentation names them; set for every run
@@ -229,6 +230,25 @@ def hf(args: list[str], comps: Path, timeout: int, log: Path, *, command=("hyper
             raise
 
 
+def font_problem(sandbox=()) -> str | None:
+    """None when fontconfig lists at least one font, else a reason code: `no_fonts` when fc-list ran and listed none,
+    `fonts_unchecked` when it could not run, exited non-zero or timed out. With no font listed, headless Chromium draws
+    no text at all (the kit's own fonts included) and the render still exits 0, and no render check looks at text
+    pixels; so this passes only on positive evidence. fc-list runs behind the render sandbox, when one is set, so the
+    fonts counted are the ones the browser would see. Its output is counted, never kept or reported."""
+    argv = hf_argv([], FONTS_TIMEOUT, ("fc-list",), sandbox)
+    try:
+        out = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             env=hf_env(), timeout=FONTS_TIMEOUT + KILL_GRACE_S, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return "fonts_unchecked"
+    if out.returncode != 0:
+        return "fonts_unchecked"
+    if not any(line.strip() for line in out.stdout.splitlines()):
+        return "no_fonts"
+    return None
+
+
 def remux(raw: Path, mix_wav: Path, out: Path) -> None:
     """Deliver the master mix: a renderer's own audio pass once cut an episode by 3.3 dB, so
     the video stream is copied untouched and the mix goes in as AAC 192k 48 kHz. ffmpeg writes a temp file that
@@ -286,7 +306,7 @@ def _problem_log(path: Path, problems: list[str]) -> None:
 
 def run_stage(ctx) -> StageResult:
     """The render stage. Every failure reason is a short code: stale_cleanup, settings_missing, missing:render.kit,
-    gate_not_accepted, no_voice_lines, no_voice_manifest, voice_config_changed, voice_mismatch, compose:<class>,
+    no_fonts, fonts_unchecked, gate_not_accepted, no_voice_lines, no_voice_manifest, voice_config_changed, voice_mismatch, compose:<class>,
     mix:<class>, hf_check_failed, hf_check, hf_render_failed, hf_render, hf_timeout, hf:<class>,
     render_probe:<code or class>, render_checks:<check names>."""
     work = Path(ctx.work)
@@ -302,6 +322,9 @@ def run_stage(ctx) -> StageResult:
         kit = Path(settings.require("render_kit"))
     except SettingsError as e:
         return StageResult(ok=False, reason=str(e))
+    fonts = font_problem(settings.render_sandbox)  # before any work: no font means a render with no text that exits 0
+    if fonts is not None:
+        return StageResult(ok=False, reason=fonts)
     script_bytes, ledger_bytes, _why = gate.read_verified(work / "verdict.json", work / "script.json",
                                                           work / "ledger.json", gate.REQUIRED)
     if script_bytes is None:  # one read, every check made on the bytes used: any refusal is gate_not_accepted

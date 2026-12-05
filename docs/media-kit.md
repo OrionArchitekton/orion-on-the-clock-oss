@@ -94,7 +94,8 @@ HyperFrames drives a headless Chromium; if it cannot find one, set `HYPERFRAMES_
 timer runs in.
 On Linux, install at least one system font package and check that `fc-list` prints at least one font: when fontconfig
 lists none, Chromium draws no text at all (the kit's fonts included) and the render still exits 0 (upstream issue
-heygen-com/hyperframes#7406), and no render check looks at text pixels, so only the contact sheet would show it.
+heygen-com/hyperframes#7406), and no render check looks at text pixels. The render stage runs `fc-list` first and stops
+with `no_fonts` when it lists nothing (`fonts_unchecked` when it cannot run), before any other work.
 Stay on HyperFrames 0.8.36: 0.9 adds craft warnings to `hyperframes check` (`line_unread` on the word-by-word captions,
 `text_below_floor`, `dead_stretch`), and the render stage stops with `hf_check` on any check warning it does not
 tolerate.

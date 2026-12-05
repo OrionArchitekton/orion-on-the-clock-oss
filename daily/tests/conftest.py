@@ -3,6 +3,7 @@ test away from the real config and state folders and on one fixed time zone."""
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -73,3 +74,19 @@ def _no_real_dirs(monkeypatch, tmp_path_factory):
     base = tmp_path_factory.mktemp("isolated")
     monkeypatch.setenv("ORION_CLOCK_CONFIG", str(base / "no-config"))
     monkeypatch.setenv("ORION_CLOCK_STATE", str(base / "no-state"))
+
+
+@pytest.fixture(scope="session")
+def _one_font_bin(tmp_path_factory) -> Path:
+    d = tmp_path_factory.mktemp("fontconfig-bin")
+    f = d / "fc-list"
+    f.write_text("#!/bin/sh\nprintf 'Demo: Regular\\n'\n")
+    f.chmod(0o755)
+    return d
+
+
+@pytest.fixture(autouse=True)
+def _fake_fontconfig(monkeypatch, _one_font_bin):
+    """No test reads the machine's real fonts: a fake `fc-list` that lists one font comes first on PATH. The render
+    stage's font preflight tests put their own fake in front of it."""
+    monkeypatch.setenv("PATH", f"{_one_font_bin}{os.pathsep}{os.environ.get('PATH', '')}")

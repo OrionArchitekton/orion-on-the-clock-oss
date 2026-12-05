@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Render: the stage runs `fc-list` (behind `render.sandbox` when set) before any other work and stops with `no_fonts`
+  when fontconfig lists no font, or `fonts_unchecked` when it cannot tell. With no font, headless Chromium draws no
+  text and HyperFrames still exits 0, so a run could otherwise pass with every caption and title missing.
+
 ## 0.1.0
 
 First public MIT release: the whole pipeline, from agent logs to a verified upload, ported as a sanitized copy of a
