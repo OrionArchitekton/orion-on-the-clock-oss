@@ -234,29 +234,65 @@ def _argv(t: _Table, name: str) -> tuple | None:
 
 
 _FONTCONFIG_SET = re.compile(r"FONTCONFIG\w*=")
-# Variables fontconfig reads to find its configuration and the user's fonts: setting one moves the font environment.
+# Variables fontconfig reads to find its configuration and the user's fonts: setting or unsetting one moves the font
+# environment.
 _FONT_LOOKUP_VARS = ("HOME", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS")
+
+
+def _font_var(name: str) -> bool:
+    return name.startswith("FONTCONFIG") or name in _FONT_LOOKUP_VARS
+
+
+def _env_changes_fonts(args: tuple) -> tuple[bool, int]:
+    """Read one `env` invocation's own arguments: (whether it changes the font environment, the index in args of the
+    command it runs). It does when it clears the environment (-i, --ignore-environment, a bare -), unsets or sets a
+    variable fontconfig reads, or takes an option this check does not know (-S would split a string into more
+    arguments), which counts as a change because it cannot be judged. `--` ends the options."""
+    i, options = 0, True
+    while i < len(args):
+        a = args[i]
+        if options and a == "--":
+            options = False
+        elif options and a in ("-i", "--ignore-environment", "-"):
+            return True, i
+        elif options and a in ("-u", "--unset"):
+            if i + 1 >= len(args) or _font_var(args[i + 1]):
+                return True, i
+            i += 1
+        elif options and a.startswith("--unset="):
+            if _font_var(a[len("--unset="):]):
+                return True, i
+        elif options and a.startswith("-u") and len(a) > 2:
+            if _font_var(a[2:]):
+                return True, i
+        elif options and a.startswith("-"):
+            return True, i
+        elif "=" in a and not a.startswith("="):
+            options = False
+            if _font_var(a.partition("=")[0]):
+                return True, i
+        else:
+            return False, i  # the command env runs
+        i += 1
+    return False, i
 
 
 def _changes_font_env(argv: tuple) -> bool:
     """True for a HyperFrames command that visibly changes the font environment: a FONTCONFIG variable set anywhere in
-    its arguments, or an `env` launcher that takes an option (-i and -u clear or drop variables) or assigns a variable
-    fontconfig reads to find fonts. An `env` that only sets other variables, such as HYPERFRAMES_BROWSER_PATH, is fine.
-    The render stage's font preflight runs fc-list behind render.sandbox only, so a launcher that changes the font
-    environment would let it count other fonts than the browser gets. A wrapper script that changes it internally
-    cannot be seen here; docs/media-kit.md says the command must not."""
+    its arguments, or any `env` in its launcher chain (env A=1 env HOME=/x ...) that clears the environment, sets or
+    unsets a variable fontconfig reads to find fonts, or takes an option this check does not know. An `env` that only
+    sets or unsets other variables, such as HYPERFRAMES_BROWSER_PATH or DISPLAY, is fine. The render stage's font
+    preflight runs fc-list behind render.sandbox only, so a launcher that changes the font environment would let it
+    count other fonts than the browser gets. A wrapper script that changes it internally cannot be seen here;
+    docs/media-kit.md says the command must not."""
     if any(_FONTCONFIG_SET.search(a) for a in argv):
         return True
-    if Path(argv[0]).name != "env":
-        return False
-    for a in argv[1:]:
-        if a.startswith("-"):
+    rest = tuple(argv)
+    while rest and Path(rest[0]).name == "env":
+        changes, at = _env_changes_fonts(rest[1:])
+        if changes:
             return True
-        name, eq, _ = a.partition("=")
-        if not eq:
-            return False  # the command env runs: everything after it is that command's own arguments
-        if name in _FONT_LOOKUP_VARS:
-            return True
+        rest = rest[1 + at:]
     return False
 
 

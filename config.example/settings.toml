@@ -128,7 +128,7 @@ command = []
 # docs/media-kit.md lists every file it must hold and where to get free-licensed ones.
 # kit = "~/.local/share/orion-on-the-clock/kit"
 # The HyperFrames command, as a list (default: hyperframes on your PATH). It must not change the font environment
-# (no FONTCONFIG, HOME or XDG_DATA_*/XDG_CONFIG_* variables, no `env -i`/`-u`): the font check runs behind the
+# (no FONTCONFIG, HOME or XDG_DATA_*/XDG_CONFIG_* variables set or unset, no `env -i`): the font check runs behind the
 # sandbox only, and a wrapper script that changes fonts inside itself cannot be detected.
 # hyperframes = ["npx", "--no-install", "hyperframes"]
 # Optional: a command put in front of it, such as a sandbox script that cuts the network. "{timeout}" is replaced

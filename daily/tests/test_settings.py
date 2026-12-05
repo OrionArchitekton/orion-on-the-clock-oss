@@ -298,7 +298,15 @@ def test_the_media_keys_default_to_nothing_that_runs(settings):
     ("[render]\nhyperframes = ['env', 'FONTCONFIG_FILE=/etc/fonts/empty.conf', 'hyperframes']\n",
      "bad:render.hyperframes:font_env"),
     ("[render]\nhyperframes = ['env', '-i', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
-    ("[render]\nhyperframes = ['/usr/bin/env', '-u', 'X', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['/usr/bin/env', '-u', 'HOME', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', '-uXDG_DATA_DIRS', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', '--unset=FONTCONFIG_FILE', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', '-', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', '-S', 'HOME=/x hyperframes']\n", "bad:render.hyperframes:font_env"),
+    # every env in a chain is checked, not only the first
+    ("[render]\nhyperframes = ['env', 'A=1', 'env', 'HOME=/x', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', '-u', 'DISPLAY', '/usr/bin/env', '-i', 'hyperframes']\n",
+     "bad:render.hyperframes:font_env"),
     ("[render]\nhyperframes = ['env', '--ignore-environment', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
     ("[render]\nhyperframes = ['env', 'HOME=/x', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
     ("[render]\nhyperframes = ['env', 'XDG_DATA_DIRS=/x', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
@@ -316,7 +324,11 @@ def test_the_media_keys_are_validated_when_present(cfg_dir, block, code):
 @pytest.mark.parametrize("argv", [["hyperframes"], ["npx", "--no-install", "hyperframes"],
                                   ["node", "/opt/hf/node_modules/hyperframes/bin/hyperframes.mjs"],
                                   ["env", "HYPERFRAMES_BROWSER_PATH=/opt/chromium/chrome", "hyperframes"],
-                                  ["/usr/bin/env", "hyperframes"]])
+                                  ["/usr/bin/env", "hyperframes"],
+                                  ["env", "--", "HYPERFRAMES_BROWSER_PATH=/opt/chromium/chrome", "hyperframes"],
+                                  ["env", "-u", "DISPLAY", "hyperframes"],
+                                  ["env", "--unset=WAYLAND_DISPLAY", "-uDBUS_SESSION_BUS_ADDRESS", "hyperframes"],
+                                  ["env", "A=1", "env", "-u", "DISPLAY", "B=2", "hyperframes"]])
 def test_a_plain_hyperframes_command_loads(cfg_dir, argv):
     (cfg_dir / "settings.toml").write_text(SETTINGS + f"\n[render]\nhyperframes = {json.dumps(argv)}\n")
     assert load_settings(cfg_dir).render_command == tuple(argv)

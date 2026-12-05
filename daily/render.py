@@ -22,6 +22,7 @@ import json
 import math
 import os
 import re
+import secrets
 import signal
 import subprocess
 from pathlib import Path
@@ -42,7 +43,7 @@ RENDER_LOG_BAD = re.compile(r"Unresolved font|PAGEERROR|net::ERR|Failed to load 
 CHECK_TIMEOUT, RENDER_TIMEOUT, PROBE_TIMEOUT = 600, 3600, 120
 FONTS_TIMEOUT = 60  # fc-list: seconds before the font preflight counts as unchecked
 KILL_WAIT_S = 5  # after the font probe's group is killed: how long to wait to reap it
-FONT_RECORD = "font-record:"  # the font preflight asks fc-list for one line per font, this then the file
+FONT_RECORD = "font-record-"  # the font preflight asks fc-list for one line per font: this, a fresh nonce, ":", file
 REMUX_TIMEOUT = 600
 KILL_GRACE_S = 60  # past the step's own timeout before the whole session is killed
 # HyperFrames' own privacy and quiet switches, as its documentation names them; set for every run
@@ -236,12 +237,14 @@ def font_problem(sandbox=(), cwd=None) -> str | None:
     """None when fontconfig lists at least one font, else a reason code: `no_fonts` when fc-list ran and listed none,
     `fonts_unchecked` when it could not run, exited non-zero or timed out. With no font listed, headless Chromium draws
     no text at all (the kit's own fonts included) and the render still exits 0, and no render check looks at text
-    pixels; so this passes only on positive evidence: a line in the format it asked fc-list for (FONT_RECORD then a
-    file), never just any output, so a sandbox's own startup line is not taken for a font. fc-list runs behind the
+    pixels; so this passes only on positive evidence: a line in the format it asked fc-list for (FONT_RECORD, a nonce
+    fresh to this call, then a file), never just any output, so a sandbox's own startup line, or a sandbox that echoes
+    its arguments (the format string itself), is not taken for a font. fc-list runs behind the
     render sandbox, when one is set, and from cwd (the folder HyperFrames runs from), so the fonts counted are the ones
     the browser would see. It runs in a session of its own that is killed whole on a timeout or an interrupt. Its
     output is counted, never kept or reported."""
-    argv = hf_argv(["--format", FONT_RECORD + "%{file}\\n"], FONTS_TIMEOUT, ("fc-list",), sandbox)
+    mark = f"{FONT_RECORD}{secrets.token_hex(16)}:"  # fresh every call: output made without asking fc-list cannot match
+    argv = hf_argv(["--format", mark + "%{file}\\n"], FONTS_TIMEOUT, ("fc-list",), sandbox)
     try:
         proc = subprocess.Popen(argv, cwd=None if cwd is None else str(cwd), stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=hf_env(), start_new_session=True)
@@ -257,9 +260,9 @@ def font_problem(sandbox=(), cwd=None) -> str | None:
         raise
     if proc.returncode != 0:
         return "fonts_unchecked"
-    mark = FONT_RECORD.encode()
-    if not any(line.startswith(mark) and line[len(mark):].strip() for line in out.splitlines()):
-        return "no_fonts"
+    want = mark.encode()
+    if not any(line.startswith(want) and line[len(want):].strip() and b"%{" not in line for line in out.splitlines()):
+        return "no_fonts"  # a line that still holds a format string is the request echoed back, not a font
     return None
 
 

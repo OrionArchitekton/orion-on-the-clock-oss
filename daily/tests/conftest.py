@@ -76,11 +76,15 @@ def _no_real_dirs(monkeypatch, tmp_path_factory):
     monkeypatch.setenv("ORION_CLOCK_STATE", str(base / "no-state"))
 
 
+# A fake fc-list reads the marker the probe asked for from its own `--format <marker>%{file}\n` argument.
+FC_MARK = """m=$(printf '%s' "$2" | sed 's/%{.*//')"""
+
+
 @pytest.fixture(scope="session")
 def _one_font_bin(tmp_path_factory) -> Path:
     d = tmp_path_factory.mktemp("fontconfig-bin")
     f = d / "fc-list"
-    f.write_text("#!/bin/sh\nprintf 'font-record:/fonts/Demo-Regular.ttf\\n'\n")
+    f.write_text("#!/bin/sh\n" + FC_MARK + "\nprintf '%s/fonts/Demo-Regular.ttf\\n' \"$m\"\n")
     f.chmod(0o755)
     return d
 

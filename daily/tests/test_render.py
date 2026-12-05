@@ -18,6 +18,7 @@ import pytest
 from daily import align, compose, downstream, files, gate, paths, render, sheet, voiceconf
 from daily.settings import load_settings
 from daily.stage import Ctx
+from conftest import FC_MARK
 from media_helpers import CASES, HAS_FFMPEG, VOICES, dry_work, make_kit, needs_ffmpeg, use_config
 
 GOOD = {"vcodec": "h264", "width": 1080, "height": 1920, "pix_fmt": "yuv420p", "fps": "30/1", "has_audio": True,
@@ -410,17 +411,20 @@ def on_path(monkeypatch, bin_dir: Path) -> None:
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
 
 
-ONE_FONT = "printf 'font-record:/fonts/Demo-Regular.ttf\\n'"  # what fc-list prints for one font in the asked format
+# What fc-list prints in the asked format; the marker is the one the probe asked for in this call.
+ONE_FONT = FC_MARK + "\nprintf '%s/fonts/Demo-Regular.ttf\\n' \"$m\""
 
 
 @pytest.mark.parametrize("body,reason", [
     (ONE_FONT, None),
-    ("printf 'banner\\nfont-record:/fonts/A.ttf\\nfont-record:/fonts/B.ttf\\n'", None),
+    (FC_MARK + "\nprintf 'banner\\n%s/fonts/A.ttf\\n%s/fonts/B.ttf\\n' \"$m\" \"$m\"", None),
     ("exit 0", "no_fonts"),
     ("printf '\\n   \\n'", "no_fonts"),
     ("printf '/fonts/Demo-Regular.ttf: Demo:style=Regular\\n'", "no_fonts"),  # not the asked format: no evidence
-    ("printf 'font-record:\\n'", "no_fonts"),  # a marker with no file is no font
-    ("printf 'font-record:/fonts/Demo-Regular.ttf\\n'; exit 1", "fonts_unchecked"),
+    (FC_MARK + "\nprintf '%s\\n' \"$m\"", "no_fonts"),  # a marker with no file is no font
+    ("printf 'font-record:/fonts/Demo-Regular.ttf\\n'", "no_fonts"),  # a fixed, guessable marker is not this run's
+    (FC_MARK + "\nprintf '%s%%{file}\\n' \"$m\"", "no_fonts"),  # the format string itself, echoed back
+    (FC_MARK + "\nprintf '%s/fonts/Demo-Regular.ttf\\n' \"$m\"; exit 1", "fonts_unchecked"),
 ])
 def test_font_problem_reads_a_faked_fc_list(tmp_path, monkeypatch, body, reason):
     on_path(monkeypatch, tmp_path / "bin")
@@ -451,9 +455,22 @@ def test_font_problem_asks_inside_the_render_sandbox_from_the_given_dir(tmp_path
     comps = tmp_path / "comps"
     comps.mkdir()
     assert render.font_problem(sandbox=(str(sandbox), "{timeout}"), cwd=comps) is None
-    assert seen.read_text().splitlines() == [str(render.FONTS_TIMEOUT), "fc-list", "--format",
-                                             render.FONT_RECORD + "%{file}\\n"]
+    args = seen.read_text().splitlines()
+    assert args[:3] == [str(render.FONTS_TIMEOUT), "fc-list", "--format"] and len(args) == 4
+    assert re.fullmatch(r"font-record-[0-9a-f]{32}:%\{file\}\\n", args[3])
     assert where.read_text().strip() == str(comps.resolve())
+    assert render.font_problem(sandbox=(str(sandbox), "{timeout}"), cwd=comps) is None
+    assert seen.read_text().splitlines()[3] != args[3]  # a fresh marker on every call
+
+
+def test_a_sandbox_that_echoes_its_arguments_is_not_evidence_of_a_font(tmp_path, monkeypatch):
+    """A wrapper that prints each argument on its own line echoes the asked format, marker included; that line is the
+    format string, not a font, so with an fc-list that lists nothing the probe still finds none."""
+    bin_dir = tmp_path / "bin"
+    on_path(monkeypatch, bin_dir)
+    fake_fc_list(bin_dir, "exit 0")
+    sandbox = write_sandbox(bin_dir / "sandbox", 'for a in "$@"; do printf "%s\\n" "$a"; done\nexec "$@"')
+    assert render.font_problem(sandbox=(str(sandbox),)) == "no_fonts"
 
 
 def test_a_sandbox_banner_is_not_evidence_of_a_font(tmp_path, monkeypatch):
