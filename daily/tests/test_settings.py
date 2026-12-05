@@ -2,6 +2,7 @@
 keys later stages read). Every refusal is a short code naming a key, never a value."""
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -293,11 +294,44 @@ def test_the_media_keys_default_to_nothing_that_runs(settings):
     ("[render]\nhyperframes = []\n", "bad:render.hyperframes"),
     ("[render]\nhyperframes = 'npx hyperframes'\n", "bad:render.hyperframes"),
     ("[render]\nsandbox = 'unshare -n'\n", "bad:render.sandbox"),
+    # a launcher that changes the font environment would let the font preflight check other fonts than the browser's
+    ("[render]\nhyperframes = ['env', 'FONTCONFIG_FILE=/etc/fonts/empty.conf', 'hyperframes']\n",
+     "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', '-i', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['/usr/bin/env', '-u', 'HOME', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', '-uXDG_DATA_DIRS', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', '--unset=FONTCONFIG_FILE', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', '-', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', '-S', 'HOME=/x hyperframes']\n", "bad:render.hyperframes:font_env"),
+    # every env in a chain is checked, not only the first
+    ("[render]\nhyperframes = ['env', 'A=1', 'env', 'HOME=/x', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', '-u', 'DISPLAY', '/usr/bin/env', '-i', 'hyperframes']\n",
+     "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', '--ignore-environment', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', 'HOME=/x', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', 'XDG_DATA_DIRS=/x', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['env', 'XDG_CONFIG_HOME=/x', 'hyperframes']\n", "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['systemd-run', '--setenv=FONTCONFIG_PATH=/x', 'hyperframes']\n",
+     "bad:render.hyperframes:font_env"),
+    ("[render]\nhyperframes = ['hf-wrapper', 'FONTCONFIG_SYSROOT=/x']\n", "bad:render.hyperframes:font_env"),
     ("[render]\nkitt = '/a/kit'\n", "unknown:render.kitt"),
 ])
 def test_the_media_keys_are_validated_when_present(cfg_dir, block, code):
     text = SETTINGS.replace("[show]\n", block + "\n", 1) if block.startswith("[show]") else SETTINGS + "\n" + block
     assert refused(cfg_dir, text) == code
+
+
+@pytest.mark.parametrize("argv", [["hyperframes"], ["npx", "--no-install", "hyperframes"],
+                                  ["node", "/opt/hf/node_modules/hyperframes/bin/hyperframes.mjs"],
+                                  ["env", "HYPERFRAMES_BROWSER_PATH=/opt/chromium/chrome", "hyperframes"],
+                                  ["/usr/bin/env", "hyperframes"],
+                                  ["env", "--", "HYPERFRAMES_BROWSER_PATH=/opt/chromium/chrome", "hyperframes"],
+                                  ["env", "-u", "DISPLAY", "hyperframes"],
+                                  ["env", "--unset=WAYLAND_DISPLAY", "-uDBUS_SESSION_BUS_ADDRESS", "hyperframes"],
+                                  ["env", "A=1", "env", "-u", "DISPLAY", "B=2", "hyperframes"]])
+def test_a_plain_hyperframes_command_loads(cfg_dir, argv):
+    (cfg_dir / "settings.toml").write_text(SETTINGS + f"\n[render]\nhyperframes = {json.dumps(argv)}\n")
+    assert load_settings(cfg_dir).render_command == tuple(argv)
 
 
 def test_every_media_key_loads_when_well_formed(cfg_dir, tmp_path):

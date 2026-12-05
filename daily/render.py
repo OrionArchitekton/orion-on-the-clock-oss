@@ -22,6 +22,7 @@ import json
 import math
 import os
 import re
+import secrets
 import signal
 import subprocess
 from pathlib import Path
@@ -40,6 +41,9 @@ TOLERATED = ("timeline_track_too_dense", "composition_file_too_large")
 WARN, FAIL = chr(0x26A0), chr(0x2717)
 RENDER_LOG_BAD = re.compile(r"Unresolved font|PAGEERROR|net::ERR|Failed to load resource|Continuing render despite")
 CHECK_TIMEOUT, RENDER_TIMEOUT, PROBE_TIMEOUT = 600, 3600, 120
+FONTS_TIMEOUT = 60  # fc-list: seconds before the font preflight counts as unchecked
+KILL_WAIT_S = 5  # after the font probe's group is killed: how long to wait to reap it
+FONT_RECORD = "font-record-"  # the font preflight asks fc-list for one line per font: this, a fresh nonce, ":", file
 REMUX_TIMEOUT = 600
 KILL_GRACE_S = 60  # past the step's own timeout before the whole session is killed
 # HyperFrames' own privacy and quiet switches, as its documentation names them; set for every run
@@ -229,6 +233,54 @@ def hf(args: list[str], comps: Path, timeout: int, log: Path, *, command=("hyper
             raise
 
 
+def font_problem(sandbox=(), cwd=None) -> str | None:
+    """None when fontconfig lists at least one font, else a reason code: `no_fonts` when fc-list ran and listed none,
+    `fonts_unchecked` when it could not run, exited non-zero or timed out. With no font listed, headless Chromium draws
+    no text at all (the kit's own fonts included) and the render still exits 0, and no render check looks at text
+    pixels; so this passes only on positive evidence: a line in the format it asked fc-list for (FONT_RECORD, a nonce
+    fresh to this call, then a file), never just any output, so a sandbox's own startup line, or a sandbox that echoes
+    its arguments (the format string itself), is not taken for a font. fc-list runs behind the
+    render sandbox, when one is set, and from cwd (the folder HyperFrames runs from), so the fonts counted are the ones
+    the browser would see. It runs in a session of its own that is killed whole on a timeout or an interrupt. Its
+    output is counted, never kept or reported."""
+    mark = f"{FONT_RECORD}{secrets.token_hex(16)}:"  # fresh every call: output made without asking fc-list cannot match
+    argv = hf_argv(["--format", mark + "%{file}\\n"], FONTS_TIMEOUT, ("fc-list",), sandbox)
+    try:
+        proc = subprocess.Popen(argv, cwd=None if cwd is None else str(cwd), stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=hf_env(), start_new_session=True)
+    except (OSError, ValueError):
+        return "fonts_unchecked"
+    try:
+        out, _ = proc.communicate(timeout=FONTS_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        _kill_group(proc)
+        return "fonts_unchecked"
+    except BaseException:  # SIGTERM (the run's RunTerminated) or Ctrl-C: take the probe down with it
+        _kill_group(proc)
+        raise
+    if proc.returncode != 0:
+        return "fonts_unchecked"
+    want = mark.encode()
+    if not any(line.startswith(want) and line[len(want):].strip() and b"%{" not in line for line in out.splitlines()):
+        return "no_fonts"  # a line that still holds a format string is the request echoed back, not a font
+    return None
+
+
+def _kill_group(proc: subprocess.Popen) -> None:
+    """Kill the probe's whole process group and reap it. The output pipe is closed, not drained: a helper that left the
+    group can hold it open, and reading to its end would wait for that helper."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        pass
+    if proc.stdout is not None:
+        proc.stdout.close()
+    try:
+        proc.wait(timeout=KILL_WAIT_S)
+    except subprocess.TimeoutExpired:
+        pass  # SIGKILL went to the group; a leader that is still not reaped is left to the kernel
+
+
 def remux(raw: Path, mix_wav: Path, out: Path) -> None:
     """Deliver the master mix: a renderer's own audio pass once cut an episode by 3.3 dB, so
     the video stream is copied untouched and the mix goes in as AAC 192k 48 kHz. ffmpeg writes a temp file that
@@ -287,7 +339,7 @@ def _problem_log(path: Path, problems: list[str]) -> None:
 def run_stage(ctx) -> StageResult:
     """The render stage. Every failure reason is a short code: stale_cleanup, settings_missing, missing:render.kit,
     gate_not_accepted, no_voice_lines, no_voice_manifest, voice_config_changed, voice_mismatch, compose:<class>,
-    mix:<class>, hf_check_failed, hf_check, hf_render_failed, hf_render, hf_timeout, hf:<class>,
+    mix:<class>, no_fonts, fonts_unchecked, hf_check_failed, hf_check, hf_render_failed, hf_render, hf_timeout, hf:<class>,
     render_probe:<code or class>, render_checks:<check names>."""
     work = Path(ctx.work)
     sfx = "-dry" if ctx.dry else ""
@@ -343,6 +395,9 @@ def run_stage(ctx) -> StageResult:
     logs.mkdir(parents=True, exist_ok=True)
     raw = work / "build" / f"episode-raw{sfx}.mp4"
     run_hf = dict(command=settings.render_command, sandbox=settings.render_sandbox)
+    fonts = font_problem(settings.render_sandbox, comps)  # no font: a render with no text that still exits 0
+    if fonts is not None:
+        return StageResult(ok=False, reason=fonts)
     try:
         if hf(["check", compose.COMP], comps, CHECK_TIMEOUT, logs / "check.log", **run_hf) != 0:
             return StageResult(ok=False, reason="hf_check_failed")

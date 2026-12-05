@@ -4,6 +4,7 @@ HyperFrames command faked (real compose, mix, remux, probe, checks and contact s
 a dry publish and notify, and a real run with the TTS runner, Whisper and the renderer faked."""
 import importlib
 import json
+import os
 import sys
 import textwrap
 from pathlib import Path
@@ -133,6 +134,27 @@ def test_a_dry_run_without_a_kit_stops_closed_at_render(tmp_path, monkeypatch):
     got = stages_of(d)
     assert got["voice"]["state"] == "dry"
     assert (got["render"]["state"], got["render"]["reason"]) == ("failed", "missing:render.kit") and calls == []
+
+
+def test_a_dry_run_stops_closed_at_render_when_fontconfig_lists_no_font(tmp_path, monkeypatch):
+    """With no font, Chromium draws no text and HyperFrames still exits 0: the run must stop at render, exit 1."""
+    if not HAS_FFMPEG:
+        pytest.skip("ffmpeg and ffprobe are not installed")
+    work_dir(tmp_path)
+    monkeypatch.setenv("ORION_CLOCK_STATE", str(tmp_path))
+    monkeypatch.setenv("ORION_CLOCK_CONFIG", str(make_config(tmp_path / "run-cfg", kit=make_kit(tmp_path))))
+    empty = tmp_path / "no-fonts-bin"
+    empty.mkdir()
+    (empty / "fc-list").write_text("#!/bin/sh\nexit 0\n")  # fontconfig answers, and lists nothing
+    (empty / "fc-list").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{empty}{os.pathsep}{os.environ['PATH']}")
+    d = tmp_path / "2026-10-16-dry"
+    calls = fake_render_steps(monkeypatch, d)
+    assert run.main(DRY_ARGS) == 1
+    got = stages_of(d)
+    assert got["voice"]["state"] == "dry"
+    assert (got["render"]["state"], got["render"]["reason"]) == ("failed", "no_fonts") and calls == []
+    assert not list(d.glob("render*.json")) and not list(d.glob("episode*.mp4"))
 
 
 # ---- the same rehearsal end to end: only the HyperFrames command is faked ----
