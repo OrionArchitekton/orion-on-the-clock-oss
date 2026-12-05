@@ -122,23 +122,24 @@ files, so a rehearsal can never be published.
 1. Archive and clear: an earlier passing render (its verdict passes and binds its episode) moves to `previous/`; an
    episode nothing vouches for is renamed to the rejected names; the build folder goes. Nothing ready-looking stays at
    the top level while this run works, and a failed rerun never loses the last good episode.
-2. Fonts: `fc-list` (behind `render.sandbox` when one is set, so it sees what the browser sees) must list at least
-   one font (`no_fonts`; `fonts_unchecked` when it cannot run, exits non-zero or times out). With no font,
-   headless Chromium draws no text at all, captions and titles included, and HyperFrames still exits 0; no later check
-   looks at text pixels, so the stage stops here before any other work.
-3. The text verdict must accept the current script and ledger (`gate_not_accepted`).
-4. voices.json must hash to what the voice stage recorded (`voice_config_changed`), and `voice/lines.json` must be
+2. The text verdict must accept the current script and ledger (`gate_not_accepted`).
+3. voices.json must hash to what the voice stage recorded (`voice_config_changed`), and `voice/lines.json` must be
    exactly the lines `voice.build_lines` gives for this script under those voices, with the settings the manifest
    recorded (`voice_mismatch`).
-5. Compose: each scene is a lead, its lines and a hold; the Steal-this card stays at least 3 s; a day under 60 s gets
+4. Compose: each scene is a lead, its lines and a hold; the Steal-this card stays at least 3 s; a day under 60 s gets
    its holds stretched (at most 2 s each); a long day is never trimmed. Captions are the lines' own words, five at a
    time. On-screen text comes only from gate-scanned script fields, the gate-verified quote, voices.json labels, your
    series name and channel handle, the day and fixed words; every string is refused if it holds a long dash, and every
    value reaches the page as escaped JSON inserted with text-only DOM calls. A PR or task count the ledger holds as
    unknown (GitHub off, no tracker) is left off the scoreboard, never drawn as a zero; an agent the day could not read
    shows NO DATA TODAY.
-6. Mix: voices at their starts, the theme under the open and the out, the bed under the talk, both ducked under speech,
+5. Mix: voices at their starts, the theme under the open and the out, the bed under the talk, both ducked under speech,
    the cues, then two-pass loudnorm to -14 LUFS at exactly the timeline's length.
+6. Fonts: `fc-list` (behind `render.sandbox` when one is set, from `build/comps`, like HyperFrames) must print at least
+   one font record in the format the stage asks for (`no_fonts`; `fonts_unchecked` when it cannot run, exits non-zero
+   or times out after a minute, and then its whole process group is killed). Other output, such as a sandbox's own
+   startup line, is not evidence. With no font, headless Chromium draws no text at all, captions and titles included,
+   and HyperFrames still exits 0; no later check looks at text pixels, so the stage stops here.
 7. `hyperframes check`: any warning or error except two advisory code-organization lints stops the render
    (`hf_check`). Then `hyperframes render`; a log line about an unresolved font, a page error, a failed load or a render
    that went on despite problems stops it too (`hf_render`).

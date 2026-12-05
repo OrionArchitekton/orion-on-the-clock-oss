@@ -2,9 +2,12 @@
 
 ## Unreleased
 
-- Render: the stage runs `fc-list` (behind `render.sandbox` when set) before any other work and stops with `no_fonts`
-  when fontconfig lists no font, or `fonts_unchecked` when it cannot tell. With no font, headless Chromium draws no
-  text and HyperFrames still exits 0, so a run could otherwise pass with every caption and title missing.
+- Render: the stage runs `fc-list` (behind `render.sandbox` when set, from `build/comps`) before HyperFrames and stops
+  with `no_fonts` unless it prints at least one font record in the asked format, or `fonts_unchecked` when it cannot
+  tell. With no font, headless Chromium draws no text and HyperFrames still exits 0, so a run could otherwise pass with
+  every caption and title missing.
+- Settings: a `render.hyperframes` command that starts with `env` or sets a `FONTCONFIG` variable is refused
+  (`bad:render.hyperframes:font_env`), because the font check would not see the fonts that command gives the browser.
 
 ## 0.1.0
 

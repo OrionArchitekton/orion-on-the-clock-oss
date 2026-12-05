@@ -53,7 +53,7 @@ settings file prints one line to stderr and exits 1 before any stage runs.
 | `whisper.python` | for a real run | The Python of the environment faster-whisper is installed in. |
 | `whisper.model` | no | The Whisper model (default `small.en`). |
 | `render.kit` | for render, dry runs too | Your media kit folder (docs/media-kit.md). |
-| `render.hyperframes` | no | The HyperFrames command as a list (default `["hyperframes"]`). |
+| `render.hyperframes` | no | The HyperFrames command as a list (default `["hyperframes"]`). It must not change the font environment: the render stage's font check runs behind `render.sandbox` only, so a command that starts with `env` or sets a `FONTCONFIG` variable is refused (`bad:render.hyperframes:font_env`). |
 | `render.sandbox` | no | A command put in front of HyperFrames; `{timeout}` becomes the step's timeout in seconds (docs/how-it-works.md). |
 
 A stage that needs a key you left out stops with `missing:<key>` instead of choosing one, naming the key as

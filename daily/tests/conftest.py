@@ -80,7 +80,7 @@ def _no_real_dirs(monkeypatch, tmp_path_factory):
 def _one_font_bin(tmp_path_factory) -> Path:
     d = tmp_path_factory.mktemp("fontconfig-bin")
     f = d / "fc-list"
-    f.write_text("#!/bin/sh\nprintf 'Demo: Regular\\n'\n")
+    f.write_text("#!/bin/sh\nprintf 'font-record:/fonts/Demo-Regular.ttf\\n'\n")
     f.chmod(0o755)
     return d
 

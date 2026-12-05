@@ -233,6 +233,16 @@ def _argv(t: _Table, name: str) -> tuple | None:
     return tuple(str(Path(v).expanduser()) if v.startswith("~/") else v for v in value)
 
 
+_FONTCONFIG_SET = re.compile(r"FONTCONFIG\w*=")
+
+
+def _changes_font_env(argv: tuple) -> bool:
+    """True for a HyperFrames command that visibly changes the font environment: one run through `env`, or one that
+    sets a FONTCONFIG variable anywhere in its arguments. The render stage's font preflight runs fc-list behind
+    render.sandbox only, so a launcher like that would let it count other fonts than the browser gets."""
+    return Path(argv[0]).name == "env" or any(_FONTCONFIG_SET.search(a) for a in argv)
+
+
 def _read(dir_: Path) -> dict:
     try:
         raw = (Path(dir_) / FILE).read_bytes()
@@ -411,6 +421,8 @@ def load_settings(dir_: Path | None = None) -> Settings:
     render_command = _argv(rd, "hyperframes")
     if render_command == ():
         raise SettingsError("bad:render.hyperframes")
+    if render_command and _changes_font_env(render_command):
+        raise SettingsError("bad:render.hyperframes:font_env")
     render_sandbox = _argv(rd, "sandbox") or ()
     rd.done()
     top.done()

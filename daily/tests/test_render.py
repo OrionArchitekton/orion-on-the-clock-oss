@@ -410,11 +410,17 @@ def on_path(monkeypatch, bin_dir: Path) -> None:
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
 
 
+ONE_FONT = "printf 'font-record:/fonts/Demo-Regular.ttf\\n'"  # what fc-list prints for one font in the asked format
+
+
 @pytest.mark.parametrize("body,reason", [
-    ("printf '/fonts/Demo-Regular.ttf: Demo:style=Regular\\n'", None),
+    (ONE_FONT, None),
+    ("printf 'banner\\nfont-record:/fonts/A.ttf\\nfont-record:/fonts/B.ttf\\n'", None),
     ("exit 0", "no_fonts"),
     ("printf '\\n   \\n'", "no_fonts"),
-    ("printf 'Demo: Regular\\n'; exit 1", "fonts_unchecked"),
+    ("printf '/fonts/Demo-Regular.ttf: Demo:style=Regular\\n'", "no_fonts"),  # not the asked format: no evidence
+    ("printf 'font-record:\\n'", "no_fonts"),  # a marker with no file is no font
+    ("printf 'font-record:/fonts/Demo-Regular.ttf\\n'; exit 1", "fonts_unchecked"),
 ])
 def test_font_problem_reads_a_faked_fc_list(tmp_path, monkeypatch, body, reason):
     on_path(monkeypatch, tmp_path / "bin")
@@ -428,24 +434,51 @@ def test_font_problem_fails_closed_without_fc_list(tmp_path, monkeypatch):
     assert render.font_problem() == "fonts_unchecked"
 
 
-def test_font_problem_fails_closed_on_a_timeout(monkeypatch):
-    def slow(*a, **k):
-        raise subprocess.TimeoutExpired("fc-list", 1)
-    monkeypatch.setattr(render.subprocess, "run", slow)
-    assert render.font_problem() == "fonts_unchecked"
+def write_sandbox(path: Path, body: str) -> Path:
+    path.write_text("#!/bin/sh\n" + body + "\n")
+    path.chmod(0o755)
+    return path
 
 
-def test_font_problem_asks_inside_the_render_sandbox(tmp_path, monkeypatch):
-    """The fonts that count are the ones the browser sees, so fc-list runs behind the same sandbox prefix."""
+def test_font_problem_asks_inside_the_render_sandbox_from_the_given_dir(tmp_path, monkeypatch):
+    """The fonts that count are the ones the browser sees: fc-list runs behind the same sandbox prefix, from the same
+    folder HyperFrames runs from, and asks for one marked record per font."""
     bin_dir = tmp_path / "bin"
     on_path(monkeypatch, bin_dir)
-    fake_fc_list(bin_dir, "printf 'Demo: Regular\\n'")
-    seen = tmp_path / "sandbox-args.txt"
-    sandbox = bin_dir / "sandbox"
-    sandbox.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{seen}"\nshift\nexec "$@"\n')
-    sandbox.chmod(0o755)
-    assert render.font_problem(sandbox=(str(sandbox), "{timeout}")) is None
-    assert seen.read_text().splitlines() == [str(render.FONTS_TIMEOUT), "fc-list"]
+    fake_fc_list(bin_dir, ONE_FONT)
+    seen, where = tmp_path / "sandbox-args.txt", tmp_path / "sandbox-cwd.txt"
+    sandbox = write_sandbox(bin_dir / "sandbox", f'printf "%s\\n" "$@" > "{seen}"\npwd > "{where}"\nshift\nexec "$@"')
+    comps = tmp_path / "comps"
+    comps.mkdir()
+    assert render.font_problem(sandbox=(str(sandbox), "{timeout}"), cwd=comps) is None
+    assert seen.read_text().splitlines() == [str(render.FONTS_TIMEOUT), "fc-list", "--format",
+                                             render.FONT_RECORD + "%{file}\\n"]
+    assert where.read_text().strip() == str(comps.resolve())
+
+
+def test_a_sandbox_banner_is_not_evidence_of_a_font(tmp_path, monkeypatch):
+    """A wrapper that prints its own startup line and then runs an fc-list that lists nothing must not pass."""
+    bin_dir = tmp_path / "bin"
+    on_path(monkeypatch, bin_dir)
+    fake_fc_list(bin_dir, "exit 0")
+    sandbox = write_sandbox(bin_dir / "sandbox", 'echo "sandbox ready: network off"\nexec "$@"')
+    assert render.font_problem(sandbox=(str(sandbox),)) == "no_fonts"
+
+
+def test_a_hung_probe_is_killed_with_its_whole_process_group(tmp_path, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    on_path(monkeypatch, bin_dir)
+    pidfile = tmp_path / "child.pid"
+    fake_fc_list(bin_dir, f'sleep 60 &\necho $! > "{pidfile}"\nwait')
+    monkeypatch.setattr(render, "FONTS_TIMEOUT", 1)
+    t0 = time.monotonic()
+    assert render.font_problem() == "fonts_unchecked"
+    assert time.monotonic() - t0 < 10  # the timeout itself, no extra grace
+    pid = int(pidfile.read_text())
+    deadline = time.monotonic() + 10
+    while _alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not _alive(pid), "the probe's child outlived the kill"
 
 
 # ---- the stage ----------------------------------------------------------------------------------------------------
@@ -493,7 +526,7 @@ def stage_fakes(monkeypatch, w, **probe_overrides):
     monkeypatch.setattr(render, "probe", fake_probe)
     monkeypatch.setattr(render, "contact_sheet", fake_sheet)
     on_path(monkeypatch, w.parent / "fakebin")  # a fontconfig that lists one font; a test can rewrite it
-    fake_fc_list(w.parent / "fakebin", "printf 'Demo: Regular\\n'")
+    fake_fc_list(w.parent / "fakebin", ONE_FONT)
     return calls
 
 
@@ -540,18 +573,17 @@ def test_without_settings_the_stage_fails_closed(gated, tmp_path, monkeypatch):
     assert (r.ok, r.reason) == (False, "settings_missing") and calls == []
 
 
+@pytest.mark.parametrize("dry", [False, True])
 @pytest.mark.parametrize("body,reason", [("exit 0", "no_fonts"), ("exit 2", "fonts_unchecked")])
-def test_the_stage_stops_before_any_work_when_fontconfig_lists_no_font(gated, tmp_path, monkeypatch, body, reason):
-    w, calls = setup(gated, tmp_path, monkeypatch)
+def test_the_stage_stops_before_hyperframes_when_fontconfig_lists_no_font(gated, tmp_path, monkeypatch, body, reason,
+                                                                         dry):
+    w, calls = setup(gated, tmp_path, monkeypatch, dry_words=dry)
     fake_fc_list(w.parent / "fakebin", body)
-    built = []
-    monkeypatch.setattr(render.compose, "build", lambda *a, **k: built.append(1))
-    r = render.run_stage(ctx(w))
+    r = render.run_stage(ctx(w, dry=dry))
     assert (r.ok, r.reason) == (False, reason)
-    assert calls == [] and built == []
-    assert not (w / "render.json").exists() and not (w / "episode.mp4").exists()
-    r = render.run_stage(ctx(w, dry=True))
-    assert (r.ok, r.reason) == (False, reason) and calls == []
+    assert calls == []  # no HyperFrames check or render ran
+    sfx = "-dry" if dry else ""
+    assert not (w / f"render{sfx}.json").exists() and not (w / f"episode{sfx}.mp4").exists()
 
 
 def test_without_a_media_kit_the_stage_names_the_setting(gated, tmp_path, monkeypatch):
@@ -1096,11 +1128,11 @@ def test_the_stage_gives_hf_the_comps_dir_the_timeouts_and_the_settings_command(
         return inner(args, comps, timeout, log, **kw)
 
     monkeypatch.setattr(render, "hf", spy)
-    fonts = []  # the font preflight gets the same sandbox (the one here is fictional, so it is faked)
-    monkeypatch.setattr(render, "font_problem", lambda sandbox=(): fonts.append(sandbox))
+    fonts = []  # the font preflight gets the same sandbox and folder (the sandbox here is fictional, so it is faked)
+    monkeypatch.setattr(render, "font_problem", lambda sandbox=(), cwd=None: fonts.append((sandbox, cwd)))
     assert render.run_stage(ctx(w)).ok
-    assert fonts == [("/opt/sb.sh", "{timeout}")]
     comps, logs = w / "build" / "comps", w / "build" / "logs"
+    assert fonts == [(("/opt/sb.sh", "{timeout}"), comps)]
     kw = {"command": ("npx", "--no-install", "hyperframes"), "sandbox": ("/opt/sb.sh", "{timeout}")}
     assert seen == [("check", comps, render.CHECK_TIMEOUT, logs / "check.log", kw),
                     ("render", comps, render.RENDER_TIMEOUT, logs / "render.log", kw)]
