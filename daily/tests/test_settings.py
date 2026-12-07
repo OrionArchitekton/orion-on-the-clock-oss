@@ -321,6 +321,20 @@ def test_the_media_keys_are_validated_when_present(cfg_dir, block, code):
     assert refused(cfg_dir, text) == code
 
 
+# GNU env clears the environment for -i, --ignore-environment or a lone -, and still reads a lone - right after --
+@pytest.mark.parametrize("argv", [["env", "-", "hyperframes"],
+                                  ["env", "-i", "hyperframes"],
+                                  ["env", "--ignore-environment", "hyperframes"],
+                                  ["env", "--", "-", "hyperframes"],
+                                  ["env", "-u", "DISPLAY", "--", "-", "hyperframes"],
+                                  ["/usr/bin/env", "--unset=DISPLAY", "-uWAYLAND_DISPLAY", "--", "-",
+                                   "HYPERFRAMES_BROWSER_PATH=/opt/chromium/chrome", "hyperframes"],
+                                  ["env", "-u", "DISPLAY", "--ignore-environment", "hyperframes"]])
+def test_an_env_that_clears_the_environment_is_refused_in_any_position(cfg_dir, argv):
+    text = SETTINGS + f"\n[render]\nhyperframes = {json.dumps(argv)}\n"
+    assert refused(cfg_dir, text) == "bad:render.hyperframes:font_env"
+
+
 @pytest.mark.parametrize("argv", [["hyperframes"], ["npx", "--no-install", "hyperframes"],
                                   ["node", "/opt/hf/node_modules/hyperframes/bin/hyperframes.mjs"],
                                   ["env", "HYPERFRAMES_BROWSER_PATH=/opt/chromium/chrome", "hyperframes"],

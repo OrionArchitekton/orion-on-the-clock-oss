@@ -247,10 +247,13 @@ def _env_changes_fonts(args: tuple) -> tuple[bool, int]:
     """Read one `env` invocation's own arguments: (whether it changes the font environment, the index in args of the
     command it runs). It does when it clears the environment (-i, --ignore-environment, a bare -), unsets or sets a
     variable fontconfig reads, or takes an option this check does not know (-S would split a string into more
-    arguments), which counts as a change because it cannot be judged. `--` ends the options."""
+    arguments), which counts as a change because it cannot be judged. `--` ends the options, but GNU env still reads a
+    lone - right after it as clearing the environment, so a lone - before the command counts in any position."""
     i, options = 0, True
     while i < len(args):
         a = args[i]
+        if a == "-":
+            return True, i
         if options and a == "--":
             options = False
         elif options and a in ("-i", "--ignore-environment", "-"):
